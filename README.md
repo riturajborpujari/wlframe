@@ -6,6 +6,7 @@ shell](https://github.com/wmww/gtk4-layer-shell)
 
 The following packages are required
 - Essential build tools (`gcc`, `make`, `libc`)
+- `pkg-config`
 - `gtk4`
   [https://gitlab.gnome.org/GNOME/gtk](https://gitlab.gnome.org/GNOME/gtk)
 - `gtk4-layer-shell`
