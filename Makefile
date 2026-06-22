@@ -1,4 +1,16 @@
-LIBS="gtk4 gtk4-layer-shell-0"
+CC = gcc
+LIBS = wayland-client
+CFLAGS = -Wextra -Wall
 
-build: main.c
-	gcc -o wlframe `pkg-config --cflags $(LIBS)` main.c `pkg-config --libs $(LIBS)`
+SRC = wayland/wlr-layer-shell-unstable-v1.c \
+	  wayland/xdg-shell.c \
+	  utils.c \
+	  main.c \
+
+TARGET = wlframe
+
+$(TARGET): $(SRC)
+	$(CC) -o $(TARGET) \
+		$(shell pkg-config --cflags $(LIBS)) \
+		$(SRC) \
+		$(shell pkg-config --libs $(LIBS))
