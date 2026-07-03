@@ -140,6 +140,7 @@ static void layer_surface_configure(void *data,
 			img_resized = stbir_resize_uint8_srgb(img, x, y, 0, img_resized, width,
 					height, 0, STBIR_RGBA);
 			printf("INFO: Resized Image: %dx%d\n", width, height);
+			stbi_image_free(img);
 		} else {
 			img_resized = img;
 		}
