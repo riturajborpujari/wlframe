@@ -7,17 +7,21 @@
 #include <wayland-client.h>
 
 #include "utils.h"
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include "libs/stb_image.h"
+#include "libs/stb_image_resize2.h"
 #include "wayland/wlr-layer-shell-unstable-v1.h"
 
-static struct wl_display            *display       = NULL;
-struct wl_registry                  *registry      = NULL;
-static struct wl_compositor         *compositor    = NULL;
-static struct wl_shm                *shm           = NULL;
-static struct zwlr_layer_shell_v1   *layer_shell   = NULL;
-static struct wl_surface            *surface       = NULL;
-static struct zwlr_layer_surface_v1 *layer_surface = NULL;
-struct wl_buffer                    *current_buf   = NULL;
+static struct wl_display            *display        = NULL;
+struct wl_registry                  *registry       = NULL;
+static struct wl_compositor         *compositor     = NULL;
+static struct wl_shm                *shm            = NULL;
+static struct zwlr_layer_shell_v1   *layer_shell    = NULL;
+static struct wl_surface            *surface        = NULL;
+static struct zwlr_layer_surface_v1 *layer_surface  = NULL;
+struct wl_buffer                    *current_buf    = NULL;
+char                                *image_filepath = NULL;
 
 bool shm_format_argb8888_supported = false;
 
@@ -73,7 +77,6 @@ static void layer_surface_configure(void *data,
 		uint32_t width,
 		uint32_t height)
 {
-	printf("DEBUG: Configuring layer to dimensions: %zdx%zd\n",width, height);
 	zwlr_layer_surface_v1_ack_configure(layer_surface, serial);
 
 	zwlr_layer_surface_v1_set_size(layer_surface, width, height);
@@ -103,11 +106,61 @@ static void layer_surface_configure(void *data,
 		exit(1);
 	}
 
-	uint32_t *pdata = shm_data;
-	for (int y = 0; y < height; ++y) {
-		for (int x = 0; x < width; ++x) {
-			pdata[y * width + x] = 0xffff0000;
+	FILE *file = fopen(image_filepath, "rb");
+	if (file == NULL) {
+		fprintf(stderr, "ERROR: Could not open file: %s: %s\n",
+				image_filepath, strerror(errno));
+		fprintf(stderr, "Falling back to Solid color\n");
+
+		uint32_t *pdata = shm_data;
+		for (int y = 0; y < height; ++y) {
+			for (int x = 0; x < width; ++x) {
+				pdata[y * width + x] = 0xfff5c04b;
+			}
 		}
+	} else {
+		int x = 0, y = 0;
+		int num_channels = 0;
+		stbi_uc *img = stbi_load_from_file(file, &x, &y, &num_channels, 4);
+		fclose(file);
+
+		if (img == NULL) {
+			uint32_t *pdata = shm_data;
+			for (int y = 0; y < height; ++y) {
+				for (int x = 0; x < width; ++x) {
+					pdata[y * width + x] = 0xfff5c04b;
+				}
+			}
+			return;
+		}
+		printf("INFO: Loaded Image: %dx%d\n", x, y);
+
+		stbi_uc *img_resized = NULL;
+		if (x != width || y != height) {
+			img_resized = stbir_resize_uint8_srgb(img, x, y, 0, img_resized, width,
+					height, 0, STBIR_RGBA);
+			printf("INFO: Resized Image: %dx%d\n", width, height);
+		} else {
+			img_resized = img;
+		}
+
+		// img is RRGGBBAA in memory layout
+		// img_data becomes 0xAABBGGRR because of little-endian
+		// The following converts and sets the color data in AARRGGBB format
+		uint32_t *pdata = shm_data;
+		uint32_t *img_data = (uint32_t*)img_resized;
+		for (int y = 0; y < height; ++y) {
+			for (int x = 0; x < width; ++x) {
+				uint32_t rgba = img_data[y * width + x];
+				uint32_t argb = (0xFF000000) |    /* Alpha */
+					((rgba & 0x00FF0000) >> 16) | /* Blue */
+					(rgba & 0x0000FF00) |         /* Green */
+					((rgba & 0x000000FF) << 16);  /* Red */
+				pdata[y * width + x] = argb;
+			}
+		}
+
+		free(img_resized);
 	}
 
 	struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
@@ -138,6 +191,13 @@ static struct zwlr_layer_surface_v1_listener layer_surface_listener = {
 
 int main(int argc, char **argv)
 {
+	if (argc != 2) {
+		fprintf(stderr, "ERROR: Invalid Usage\n");
+		fprintf(stderr, "Usage: %s IMAGE_FILEPATH\n", argv[0]);
+		return 1;
+	}
+	image_filepath = argv[1];
+
 	display = wl_display_connect(NULL);
 	if (display == NULL) {
 		fprintf(stderr,
